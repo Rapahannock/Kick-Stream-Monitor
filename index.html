@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.4.1</title>
+  <title>StreamMonitor v8.4.2</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -816,7 +816,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.4.1</span>
+      <span class="brand-version" id="app-version">v8.4.2</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -860,7 +860,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.4.1</span>
+      <span class="brand-version">v8.4.2</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -899,6 +899,21 @@
       </div>
       <ul id="autoopen-list" class="autoopen-list"></ul>
       <button id="autoopen-clear" class="btn" style="width:100%;">Clear all</button>
+      <div class="setting-row">
+        <label class="setting-label">Test auto-open</label>
+        <div style="display:flex; gap:6px;">
+          <input id="test-url" class="setting-input" value="https://www.google.com" placeholder="https://…" style="flex:1; min-width:0;">
+          <select id="test-delay" class="setting-input" style="width:92px; flex-shrink:0;">
+            <option value="15">15 s</option>
+            <option value="30" selected>30 s</option>
+            <option value="60">1 min</option>
+            <option value="120">2 min</option>
+            <option value="300">5 min</option>
+          </select>
+          <button id="test-run" class="btn primary" style="flex-shrink:0;">Run test</button>
+        </div>
+        <p id="test-status" class="autoopen-help">Fires the real auto-open path after the delay, as if a streamer went live, opening this URL instead. Switch tabs after starting it to test background behaviour.</p>
+      </div>
     </div>
 
     <div class="setting-section">
@@ -1090,6 +1105,9 @@ const App = {
     };
     document.getElementById('sort-select').onchange = (e) => { this.state.sort = e.target.value; this.render(); };
     document.getElementById('notif-enable').onclick = () => this.enableNotifications();
+    document.getElementById('test-run').onclick = (e) => {
+      if (e.currentTarget.dataset.running) this.cancelAutoOpenTest(); else this.startAutoOpenTest();
+    };
     document.getElementById('autoopen-clear').onclick = () => {
       if (!this.state.autoOpen.size) return;
       this.state.autoOpen.clear();
@@ -1713,26 +1731,70 @@ const App = {
     if (wasLive !== true && data.isLive && this.state.autoOpen.has(key)) this.autoOpenStream(s, data);
   },
 
+  // Returns 'opened' when the browser let us open the tab, 'blocked' when it
+  // refused (no user gesture) and we fell back to banner + notification.
   autoOpenStream(s, data) {
     const url = data.url;
-    if (!url || url === '#') return;
-    if (document.hidden) {
-      // A hidden tab can never open a new tab; notify + queue the banner for
-      // when the user comes back.
-      this.showLiveBanner(s, data);
-      this.notifyLive(s, data);
-      return;
-    }
+    if (!url || url === '#') return 'skipped';
+    const hidden = document.hidden;
     let w = null;
+    // Try even when hidden: with pop-ups allowed for this site Chrome opens
+    // the tab from a background tab too.
     try { w = window.open(url, '_blank'); } catch (e) { w = null; }
-    if (w) { this.toast(`${s.name} is live — opened in a new tab`, 'success'); return; }
+    if (w) {
+      if (hidden) this.notifyLive(s, data, 'opened');   // you're elsewhere — tell you it opened
+      else this.toast(`${s.name} is live — opened in a new tab`, 'success');
+      return 'opened';
+    }
     // Popup blocked (no user gesture). Fall back to banner + notification.
     this.showLiveBanner(s, data);
     this.notifyLive(s, data);
-    if (!this.state.popupWarned) {
+    if (!hidden && !this.state.popupWarned) {
       this.state.popupWarned = true;
       this.toast('Pop-ups blocked — allow pop-ups for this site to auto-open streams, or use the banner', 'warning');
     }
+    return 'blocked';
+  },
+
+  // ---- Test mode: fire the real auto-open path after a delay -------------
+  startAutoOpenTest() {
+    const delay = parseInt(document.getElementById('test-delay').value, 10) || 30;
+    const url = (document.getElementById('test-url').value || '').trim() || 'https://www.google.com';
+    if (!/^https?:\/\//i.test(url)) return this.toast('Test URL must start with http:// or https://', 'warning');
+    this.cancelAutoOpenTest(true);
+    const fireAt = Date.now() + delay * 1000;
+    const status = document.getElementById('test-status');
+    const btn = document.getElementById('test-run');
+    btn.textContent = 'Cancel test';
+    btn.dataset.running = '1';
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((fireAt - Date.now()) / 1000));
+      status.textContent = `Test fires in ${left}s — switch to another tab or app now to test background behaviour.`;
+    };
+    tick();
+    this._testTick = setInterval(tick, 1000);
+    this._testTimer = setTimeout(() => {
+      clearInterval(this._testTick); this._testTick = null; this._testTimer = null;
+      const result = this.autoOpenStream({ name: 'Auto-open test', platform: 'test' }, { url, title: 'This is a test of Open when live', isLive: true });
+      const when = new Date().toLocaleTimeString();
+      status.textContent = result === 'opened'
+        ? `✅ ${when}: tab opened automatically. Auto-open will work the same way for real streams.`
+        : `⚠️ ${when}: the browser blocked the automatic tab, so you got the banner/notification instead. Allow pop-ups for this site to get the tab.`;
+      btn.textContent = 'Run test';
+      delete btn.dataset.running;
+    }, delay * 1000);
+    this.toast(`Test armed — fires in ${delay}s`, 'info');
+  },
+
+  cancelAutoOpenTest(silent = false) {
+    if (this._testTimer) clearTimeout(this._testTimer);
+    if (this._testTick) clearInterval(this._testTick);
+    const wasRunning = !!this._testTimer;
+    this._testTimer = null; this._testTick = null;
+    const btn = document.getElementById('test-run');
+    const status = document.getElementById('test-status');
+    if (btn) { btn.textContent = 'Run test'; delete btn.dataset.running; }
+    if (wasRunning && !silent) { status.textContent = 'Test cancelled.'; this.toast('Test cancelled', 'info'); }
   },
 
   showLiveBanner(s, data) {
@@ -1743,7 +1805,8 @@ const App = {
     row.className = 'live-row';
     row.dataset.key = key;
     row.dataset.url = data.url;
-    row.innerHTML = `<span class="live-row-text">🔴 <b></b> is live</span>
+    const isTest = s.platform === 'test';
+    row.innerHTML = `<span class="live-row-text">${isTest ? '🧪' : '🔴'} <b></b>${isTest ? ' fired (tab was blocked)' : ' is live'}</span>
       <button class="btn primary" data-act="open">Open ↗</button>
       <button class="live-row-close" data-act="close" title="Dismiss" aria-label="Dismiss">&times;</button>`;
     row.querySelector('b').textContent = s.name;
@@ -1751,10 +1814,14 @@ const App = {
     banner.hidden = false;
   },
 
-  notifyLive(s, data) {
+  notifyLive(s, data, variant = 'live') {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     try {
-      const n = new Notification(`${s.name} is live`, {
+      const isTest = s.platform === 'test';
+      const title = isTest
+        ? (variant === 'opened' ? 'Auto-open test: tab opened' : 'Auto-open test: click to open')
+        : (variant === 'opened' ? `${s.name} is live — opened in a tab` : `${s.name} is live`);
+      const n = new Notification(title, {
         body: data.title || `Streaming on ${s.platform}`,
         icon: data.thumb || undefined,
         tag: this.streamKey(s.platform, s.name),
