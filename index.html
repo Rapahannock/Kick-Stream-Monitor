@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.4.2</title>
+  <title>StreamMonitor v8.4.3</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -816,7 +816,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.4.2</span>
+      <span class="brand-version" id="app-version">v8.4.3</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -860,7 +860,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.4.2</span>
+      <span class="brand-version">v8.4.3</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -970,6 +970,13 @@
 
 <script>
 const Utils = {
+  // Kick serves one fixed thumbnail URL per stream and updates the image
+  // behind it, so without a changing query string the browser keeps showing
+  // its first cached frame until a full reload.
+  bustThumb(url) {
+    if (!url) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}cb=${Date.now()}`;
+  },
   sanitizeHTML(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; },
   formatNumber(n) { if (!n) return '0'; if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M'; if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K'; return n.toString(); },
 };
@@ -1030,9 +1037,10 @@ const App = {
     await this.fetchList();
     setInterval(() => {
       if (document.hidden) {
-        // Tab in background: only check armed streamers so "Open when live"
-        // notifications still fire, with no rendering and few requests.
-        if (this.state.autoOpen.size) this.pollArmed();
+        // Tab in background: refresh the data silently (no rendering, which
+        // was the CPU-heavy part) so the page is already fresh when you come
+        // back. "Open when live" checks run inside this fetch too.
+        this.fetchData('auto', false, { silent: true });
         return;
       }
       this.fetchData('auto');
@@ -1051,6 +1059,10 @@ const App = {
       if (awayMs < 30000) return;
       if (Date.now() - lastWakeFetch < 15000) return; // dedupe rapid focus/visibility double-fires
       lastWakeFetch = Date.now();
+      // Background refreshes kept state.data current but never rendered it;
+      // paint that first so tiles are up to date instantly, then re-fetch.
+      this.render();
+      this.updateStatusBar();
       streamCache.clear();
       const mins = Math.round(awayMs / 60000);
       this.toast(`Refreshing — away ${mins < 1 ? '<1' : mins}m`, 'info');
@@ -1189,7 +1201,8 @@ const App = {
     }
   },
 
-  async fetchData(mode = 'all', force = false) {
+  async fetchData(mode = 'all', force = false, opts = {}) {
+    const silent = !!opts.silent;   // background: update data only, no DOM work
     let queue = this.state.streamers;
     if (mode === 'auto') queue = queue.filter(s => s.platform !== 'youtube');
     else if (mode === 'youtube') { queue = queue.filter(s => s.platform === 'youtube'); this.toast('Refreshing YouTube...', 'info'); this.state.youtubeQuotaExceeded = false; }
@@ -1207,7 +1220,7 @@ const App = {
     // layout work.
     let renderScheduled = false;
     const scheduleRender = () => {
-      if (renderScheduled) return;
+      if (silent || renderScheduled) return;
       renderScheduled = true;
       requestAnimationFrame(() => {
         renderScheduled = false;
@@ -1239,6 +1252,7 @@ const App = {
       runPool(byPlatform.kick || [], 4),
     ]);
 
+    if (silent) return;
     this.render();
     this.updateStatusBar();
   },
@@ -1300,7 +1314,7 @@ const App = {
         if (!d) throw new Error('403_CLOUDFLARE_BLOCK');
         
         const result = d.livestream
-          ? { isLive: true, title: d.livestream.session_title, viewers: d.livestream.viewer_count, category: d.livestream.categories?.[0]?.name || '', thumb: d.livestream.thumbnail?.url, url }
+          ? { isLive: true, title: d.livestream.session_title, viewers: d.livestream.viewer_count, category: d.livestream.categories?.[0]?.name || '', thumb: Utils.bustThumb(d.livestream.thumbnail?.url), url }
           : { isLive: false, title: 'Offline', url, thumb: d.user?.profile_pic };
         streamCache.set(k, result);
         return result;
