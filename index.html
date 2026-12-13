@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.3.5</title>
+  <title>StreamMonitor v8.4.0</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -332,6 +332,62 @@
       background: var(--accent); box-shadow: 0 0 6px var(--accent);
     }
 
+    /* "Open when live" armed badge */
+    .auto-badge {
+      position: absolute; top: 12px; right: 12px;
+      background: rgba(8,8,12,0.82); color: var(--accent);
+      border: 1px solid rgba(34,211,238,0.35);
+      padding: 3px 8px; border-radius: 999px;
+      font-size: 0.7rem; line-height: 1.2; z-index: 20;
+    }
+    .streamer.live .auto-badge { top: 44px; }
+    .streamer.list-item .auto-badge { display: none; }
+    .icon-action.armed {
+      background: rgba(34,211,238,0.18); color: var(--accent);
+      border-color: rgba(34,211,238,0.4);
+    }
+
+    /* Fallback banner when the browser blocks an automatic new tab */
+    #live-banner {
+      position: fixed; top: 84px; left: 50%; transform: translateX(-50%);
+      width: min(92vw, 520px); z-index: 1400;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    #live-banner[hidden] { display: none; }
+    .live-row {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--bg-elevated); border: 1px solid rgba(244,63,94,0.4);
+      border-radius: var(--radius-xs); padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      color: var(--text-primary); font-size: 0.85rem; font-weight: 600;
+    }
+    .live-row .live-row-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .live-row .live-row-text b { color: #fff; }
+    .live-row .btn { padding: 8px 14px; flex-shrink: 0; }
+    .live-row .live-row-close {
+      background: none; border: none; color: var(--text-secondary); cursor: pointer;
+      font-size: 1.2rem; line-height: 1; padding: 4px 6px; flex-shrink: 0;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .live-row .live-row-close:hover { color: #fff; }
+    }
+
+    /* Settings: armed streamer list */
+    .autoopen-help { font-size: 0.78rem; color: var(--text-secondary); line-height: 1.45; }
+    .autoopen-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .autoopen-list li {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border-mid);
+      border-radius: var(--radius-xs); padding: 8px 10px; font-size: 0.85rem;
+    }
+    .autoopen-list li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .autoopen-list li small { color: var(--text-secondary); text-transform: uppercase; font-size: 0.65rem; letter-spacing: 0.08em; }
+    .autoopen-list li button {
+      background: none; border: none; color: var(--text-secondary); cursor: pointer;
+      font-size: 1.1rem; line-height: 1; padding: 2px 6px;
+    }
+    .autoopen-empty { font-size: 0.8rem; color: var(--text-secondary); font-style: italic; }
+
     .details-overlay {
       position: absolute; inset: 0;
       padding: 18px;
@@ -389,7 +445,7 @@
       display: flex; align-items: center; gap: 8px; margin-bottom: 14px;
     }
 
-    .overlay-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .overlay-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 
     .icon-action {
       background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.07);
@@ -715,7 +771,10 @@
       .stream-title-marquee { font-size: 0.7rem; }
       .live-indicator { top: 8px; right: 8px; padding: 3px 8px 3px 7px; font-size: 0.62rem; }
       .viewer-badge { top: 8px; left: 10px; padding: 3px 8px; font-size: 0.66rem; }
-      .overlay-actions { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+      .overlay-actions { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+      .auto-badge { top: 8px; right: 8px; padding: 2px 7px; font-size: 0.64rem; }
+      .streamer.live .auto-badge { top: 34px; }
+      #live-banner { top: auto; bottom: 84px; width: calc(100vw - 24px); }
       .icon-action { height: 44px; font-size: 17px; }
       .overlay-name { font-size: 1rem; }
       .bar-btn { padding: 8px 10px; font-size: 0.75rem; }
@@ -752,7 +811,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.3.5</span>
+      <span class="brand-version" id="app-version">v8.4.0</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -785,6 +844,7 @@
       <button class="bar-btn" id="settings-btn" title="Settings">⚙️</button>
     </div>
   </header>
+  <div id="live-banner" hidden></div>
   <main id="main-content">
     <div id="streamers" class="grid-view"></div>
   </main>
@@ -795,7 +855,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.3.5</span>
+      <span class="brand-version">v8.4.0</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -822,6 +882,13 @@
           <button id="add-btn" class="btn primary" style="flex-shrink:0;">Add</button>
         </div>
       </div>
+    </div>
+
+    <div class="setting-section">
+      <div class="section-title">Open when live</div>
+      <p class="autoopen-help">Tap 🔔 on a tile to auto-open that stream in a new tab the moment it goes live. Browsers block automatic tabs unless you allow pop-ups for this site; otherwise you get an on-page banner and a notification to open it with one tap.</p>
+      <ul id="autoopen-list" class="autoopen-list"></ul>
+      <button id="autoopen-clear" class="btn" style="width:100%;">Clear all</button>
     </div>
 
     <div class="setting-section">
@@ -919,6 +986,9 @@ const App = {
     youtubeOk: null,
     twitchRefreshing: false,
     pendingRemove: null,
+    autoOpen: new Set(),     // 'platform::name' keys armed for "Open when live"
+    liveSeen: new Map(),     // key -> last known isLive (for edge detection)
+    popupWarned: false,
   },
 
   els: {
@@ -928,7 +998,9 @@ const App = {
 
   async init() {
     Gemini.apiKey = this.state.geminiKey;
+    try { this.state.autoOpen = new Set(JSON.parse(localStorage.getItem('autoOpen') || '[]')); } catch (e) { /* ignore bad storage */ }
     this.bindEvents();
+    this.renderAutoOpenList();
     this.renderSkeletons();
     await this.fetchList();
     setInterval(() => {
@@ -981,7 +1053,7 @@ const App = {
     const panel = document.getElementById('settings-panel');
     const overlay = document.getElementById('settings-overlay');
     const toggleSettings = () => { panel.classList.toggle('open'); overlay.classList.toggle('visible'); };
-    document.getElementById('settings-btn').onclick = toggleSettings;
+    document.getElementById('settings-btn').onclick = () => { this.renderAutoOpenList(); toggleSettings(); };
     document.getElementById('settings-close-btn').onclick = toggleSettings;
     overlay.onclick = toggleSettings;
 
@@ -1002,6 +1074,29 @@ const App = {
       searchInput.focus();
     };
     document.getElementById('sort-select').onchange = (e) => { this.state.sort = e.target.value; this.render(); };
+    document.getElementById('autoopen-clear').onclick = () => {
+      if (!this.state.autoOpen.size) return;
+      this.state.autoOpen.clear();
+      this.saveAutoOpen();
+      this.renderAutoOpenList();
+      this.render();
+      this.toast('Auto-open cleared', 'success');
+    };
+    document.getElementById('autoopen-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-key]');
+      if (!btn) return;
+      const [platform, name] = btn.dataset.key.split('::');
+      this.toggleAutoOpen(platform, name);
+    });
+    document.getElementById('live-banner').addEventListener('click', (e) => {
+      const row = e.target.closest('.live-row');
+      if (!row) return;
+      if (e.target.closest('[data-act="open"]')) this.openStream(null, row.dataset.url);
+      else if (!e.target.closest('[data-act="close"]')) return;
+      row.remove();
+      const banner = document.getElementById('live-banner');
+      if (!banner.children.length) banner.hidden = true;
+    });
     document.getElementById('add-btn').onclick = () => this.addStreamer();
     document.getElementById('refresh-yt-btn').onclick = () => this.fetchData('youtube', true);
     document.getElementById('refresh-twitch-btn').onclick = () => this.handleTwitchRefresh();
@@ -1094,6 +1189,7 @@ const App = {
           try {
             const data = await this.getStreamInfo(s, force);
             this.state.data.set(s.name, data);
+            this.checkAutoOpen(s, data);
             scheduleRender();
           } catch (e) { /* per-card error already returned as data */ }
         }
@@ -1365,6 +1461,7 @@ const App = {
           <button class="icon-action primary-action" title="Enlarge" data-act="enlarge">🔍</button>
           <button class="icon-action" title="AI Summary" data-act="summarize">✨</button>
           <button class="icon-action" title="Open Stream" data-act="open">↗</button>
+          <button class="icon-action auto-toggle" title="Open when live" data-act="autoopen">🔔</button>
           <button class="icon-action danger" title="Remove" data-act="remove">🗑</button>
         </div>
       </div>`;
@@ -1376,6 +1473,7 @@ const App = {
       if (act === 'summarize')    { e.stopPropagation(); this.summarize(null, data.name); return; }
       if (act === 'open')         { e.stopPropagation(); this.openStream(null, data.url); return; }
       if (act === 'remove')       { e.stopPropagation(); this.promptRemove(null, data.name, data.platform); return; }
+      if (act === 'autoopen')     { e.stopPropagation(); this.toggleAutoOpen(data.platform, data.name); return; }
       this.handleCardClick(el, data.thumb, data.url);
     });
 
@@ -1403,6 +1501,23 @@ const App = {
       thumbContainer.appendChild(liveInd);
     } else if (!s.isLive && liveInd) {
       liveInd.remove();
+    }
+
+    const armed = this.state.autoOpen.has(`${s.platform}::${s.name}`);
+    let autoBadge = thumbContainer.querySelector('.auto-badge');
+    if (armed && !autoBadge) {
+      autoBadge = document.createElement('div');
+      autoBadge.className = 'auto-badge';
+      autoBadge.title = 'Opens automatically when live';
+      autoBadge.textContent = '🔔';
+      thumbContainer.appendChild(autoBadge);
+    } else if (!armed && autoBadge) {
+      autoBadge.remove();
+    }
+    const autoBtn = el.querySelector('.auto-toggle');
+    if (autoBtn.classList.contains('armed') !== armed) {
+      autoBtn.classList.toggle('armed', armed);
+      autoBtn.title = armed ? 'Auto-open ON — tap to turn off' : 'Open when live';
     }
 
     let viewerBadge = thumbContainer.querySelector('.viewer-badge');
@@ -1537,6 +1652,114 @@ const App = {
     if (url && url !== '#') window.open(url, '_blank');
   },
 
+  // ---- "Open when live" ----------------------------------------------------
+  streamKey(platform, name) { return `${platform}::${name}`; },
+
+  saveAutoOpen() {
+    localStorage.setItem('autoOpen', JSON.stringify([...this.state.autoOpen]));
+  },
+
+  toggleAutoOpen(platform, name) {
+    const key = this.streamKey(platform, name);
+    if (this.state.autoOpen.has(key)) {
+      this.state.autoOpen.delete(key);
+      this.saveAutoOpen();
+      this.toast(`Auto-open off for ${name}`, 'info');
+    } else {
+      this.state.autoOpen.add(key);
+      this.saveAutoOpen();
+      // Ask for notification permission while we still have a user gesture.
+      if ('Notification' in window && Notification.permission === 'default') {
+        try { Notification.requestPermission(); } catch (e) { /* older Safari callback form */ }
+      }
+      const info = this.state.data.get(name);
+      if (info?.isLive && info.url && info.url !== '#') {
+        // Already live: this click is a real gesture, so the tab opens for sure.
+        this.state.liveSeen.set(key, true);
+        window.open(info.url, '_blank');
+        this.toast(`${name} is live — opened. Will auto-open next time too`, 'success');
+      } else {
+        this.toast(`Will auto-open ${name} when live`, 'success');
+      }
+    }
+    this.renderAutoOpenList();
+    this.render();
+  },
+
+  // Called for every fetched result. Fires once per live session: when a
+  // streamer is seen live and was not already known to be live (page load
+  // or an offline -> live edge). Errors never count as a state change.
+  checkAutoOpen(s, data) {
+    if (!data || data.isError) return;
+    const key = this.streamKey(s.platform, s.name);
+    const wasLive = this.state.liveSeen.get(key);
+    this.state.liveSeen.set(key, !!data.isLive);
+    if (wasLive !== true && data.isLive && this.state.autoOpen.has(key)) this.autoOpenStream(s, data);
+  },
+
+  autoOpenStream(s, data) {
+    const url = data.url;
+    if (!url || url === '#') return;
+    let w = null;
+    try { w = window.open(url, '_blank'); } catch (e) { w = null; }
+    if (w) { this.toast(`${s.name} is live — opened in a new tab`, 'success'); return; }
+    // Popup blocked (no user gesture). Fall back to banner + notification.
+    this.showLiveBanner(s, data);
+    this.notifyLive(s, data);
+    if (!this.state.popupWarned) {
+      this.state.popupWarned = true;
+      this.toast('Pop-ups blocked — allow pop-ups for this site to auto-open streams, or use the banner', 'warning');
+    }
+  },
+
+  showLiveBanner(s, data) {
+    const banner = document.getElementById('live-banner');
+    const key = this.streamKey(s.platform, s.name);
+    if (banner.querySelector(`[data-key="${CSS.escape(key)}"]`)) return;
+    const row = document.createElement('div');
+    row.className = 'live-row';
+    row.dataset.key = key;
+    row.dataset.url = data.url;
+    row.innerHTML = `<span class="live-row-text">🔴 <b></b> is live</span>
+      <button class="btn primary" data-act="open">Open ↗</button>
+      <button class="live-row-close" data-act="close" title="Dismiss" aria-label="Dismiss">&times;</button>`;
+    row.querySelector('b').textContent = s.name;
+    banner.appendChild(row);
+    banner.hidden = false;
+  },
+
+  notifyLive(s, data) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const n = new Notification(`${s.name} is live`, {
+        body: data.title || `Streaming on ${s.platform}`,
+        icon: data.thumb || undefined,
+        tag: this.streamKey(s.platform, s.name),
+      });
+      n.onclick = () => { window.focus(); window.open(data.url, '_blank'); n.close(); };
+    } catch (e) { /* notifications unavailable */ }
+  },
+
+  renderAutoOpenList() {
+    const list = document.getElementById('autoopen-list');
+    if (!list) return;
+    const keys = [...this.state.autoOpen].sort();
+    if (!keys.length) {
+      list.innerHTML = '<li class="autoopen-empty" style="border:none;background:none;padding:4px 0;">No streamers armed yet.</li>';
+      return;
+    }
+    list.innerHTML = '';
+    for (const key of keys) {
+      const [platform, name] = key.split('::');
+      const li = document.createElement('li');
+      li.innerHTML = `<span></span><small></small><button title="Turn off" aria-label="Turn off">&times;</button>`;
+      li.querySelector('span').textContent = name;
+      li.querySelector('small').textContent = platform;
+      li.querySelector('button').dataset.key = key;
+      list.appendChild(li);
+    }
+  },
+
   async summarize(e, name) {
     if (e) e.stopPropagation();
     if (!this.state.geminiKey) return this.toast('Add Gemini API key in Settings', 'warning');
@@ -1603,7 +1826,12 @@ const App = {
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.state.workerToken}` },
         body: JSON.stringify({ action: 'remove', name, platform, pin })
       });
-      if (res.ok) { this.toast(`${name} removed`, 'success'); this.fetchList(); }
+      if (res.ok) {
+        const key = this.streamKey(platform, name);
+        if (this.state.autoOpen.delete(key)) { this.saveAutoOpen(); this.renderAutoOpenList(); }
+        this.state.liveSeen.delete(key);
+        this.toast(`${name} removed`, 'success'); this.fetchList();
+      }
       else this.toast(`Remove failed (${await this.workerError(res)})`, 'error');
     } catch (err) { this.toast('Connection error', 'error'); }
     this.state.pendingRemove = null;
