@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.4.0</title>
+  <title>StreamMonitor v8.4.1</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -387,6 +387,11 @@
       font-size: 1.1rem; line-height: 1; padding: 2px 6px;
     }
     .autoopen-empty { font-size: 0.8rem; color: var(--text-secondary); font-style: italic; }
+    .notif-status { font-weight: 800; color: var(--text-secondary); }
+    .notif-status.granted { color: var(--live); }
+    .notif-status.denied { color: var(--danger); }
+    .notif-status.default { color: var(--warning); }
+    .notif-row { gap: 6px; }
 
     .details-overlay {
       position: absolute; inset: 0;
@@ -811,7 +816,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.4.0</span>
+      <span class="brand-version" id="app-version">v8.4.1</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -855,7 +860,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.4.0</span>
+      <span class="brand-version">v8.4.1</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -886,7 +891,12 @@
 
     <div class="setting-section">
       <div class="section-title">Open when live</div>
-      <p class="autoopen-help">Tap 🔔 on a tile to auto-open that stream in a new tab the moment it goes live. Browsers block automatic tabs unless you allow pop-ups for this site; otherwise you get an on-page banner and a notification to open it with one tap.</p>
+      <p class="autoopen-help">Tap 🔔 on a tile to auto-open that stream in a new tab the moment it goes live. Browsers block automatic tabs unless you allow pop-ups for this site; otherwise you get an on-page banner and a notification to open it with one tap. Armed streamers are checked every 5 minutes even while you're on another tab.</p>
+      <div class="setting-row notif-row">
+        <label class="setting-label">Notifications: <span id="notif-status" class="notif-status">…</span></label>
+        <button id="notif-enable" class="btn" style="width:100%;" hidden>Enable notifications</button>
+        <p id="notif-denied-help" class="autoopen-help" hidden>Blocked in the browser — click the lock icon in the address bar → Notifications → Allow, then reload.</p>
+      </div>
       <ul id="autoopen-list" class="autoopen-list"></ul>
       <button id="autoopen-clear" class="btn" style="width:100%;">Clear all</button>
     </div>
@@ -1004,7 +1014,12 @@ const App = {
     this.renderSkeletons();
     await this.fetchList();
     setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden) {
+        // Tab in background: only check armed streamers so "Open when live"
+        // notifications still fire, with no rendering and few requests.
+        if (this.state.autoOpen.size) this.pollArmed();
+        return;
+      }
       this.fetchData('auto');
     }, 300000);
 
@@ -1074,6 +1089,7 @@ const App = {
       searchInput.focus();
     };
     document.getElementById('sort-select').onchange = (e) => { this.state.sort = e.target.value; this.render(); };
+    document.getElementById('notif-enable').onclick = () => this.enableNotifications();
     document.getElementById('autoopen-clear').onclick = () => {
       if (!this.state.autoOpen.size) return;
       this.state.autoOpen.clear();
@@ -1700,6 +1716,13 @@ const App = {
   autoOpenStream(s, data) {
     const url = data.url;
     if (!url || url === '#') return;
+    if (document.hidden) {
+      // A hidden tab can never open a new tab; notify + queue the banner for
+      // when the user comes back.
+      this.showLiveBanner(s, data);
+      this.notifyLive(s, data);
+      return;
+    }
     let w = null;
     try { w = window.open(url, '_blank'); } catch (e) { w = null; }
     if (w) { this.toast(`${s.name} is live — opened in a new tab`, 'success'); return; }
@@ -1735,12 +1758,55 @@ const App = {
         body: data.title || `Streaming on ${s.platform}`,
         icon: data.thumb || undefined,
         tag: this.streamKey(s.platform, s.name),
+        requireInteraction: true,
       });
       n.onclick = () => { window.focus(); window.open(data.url, '_blank'); n.close(); };
     } catch (e) { /* notifications unavailable */ }
   },
 
+  // Background check: only the armed streamers, forced (bypass cache), no
+  // render. Runs from the 5-min interval while the tab is hidden.
+  async pollArmed() {
+    if (this._pollingArmed) return;
+    this._pollingArmed = true;
+    try {
+      const armed = this.state.streamers.filter(s => this.state.autoOpen.has(this.streamKey(s.platform, s.name)));
+      for (const s of armed) {
+        try {
+          const data = await this.getStreamInfo(s, true);
+          this.state.data.set(s.name, data);
+          this.checkAutoOpen(s, data);
+        } catch (e) { /* per-streamer errors are non-fatal */ }
+      }
+    } finally { this._pollingArmed = false; }
+  },
+
+  notificationState() {
+    if (!('Notification' in window)) return 'unsupported';
+    return Notification.permission; // 'default' | 'granted' | 'denied'
+  },
+
+  async enableNotifications() {
+    if (!('Notification' in window)) return;
+    try { await Notification.requestPermission(); } catch (e) { /* callback-style browsers */ }
+    this.renderAutoOpenList();
+    const st = this.notificationState();
+    if (st === 'granted') this.toast('Notifications enabled', 'success');
+    else if (st === 'denied') this.toast('Notifications are blocked in the browser — use the lock icon in the address bar', 'warning');
+  },
+
   renderAutoOpenList() {
+    const status = document.getElementById('notif-status');
+    const enableBtn = document.getElementById('notif-enable');
+    if (status) {
+      const st = this.notificationState();
+      const label = { granted: 'On', default: 'Off', denied: 'Blocked', unsupported: 'Not supported' }[st] || st;
+      status.textContent = label;
+      status.className = `notif-status ${st}`;
+      if (enableBtn) enableBtn.hidden = st !== 'default';
+      const help = document.getElementById('notif-denied-help');
+      if (help) help.hidden = st !== 'denied';
+    }
     const list = document.getElementById('autoopen-list');
     if (!list) return;
     const keys = [...this.state.autoOpen].sort();
