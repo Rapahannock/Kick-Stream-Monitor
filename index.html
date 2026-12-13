@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.4.4</title>
+  <title>StreamMonitor v8.4.5</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -818,7 +818,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.4.4</span>
+      <span class="brand-version" id="app-version">v8.4.5</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -863,7 +863,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.4.4</span>
+      <span class="brand-version">v8.4.5</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -976,9 +976,16 @@ const Utils = {
   // Kick serves one fixed thumbnail URL per stream and updates the image
   // behind it, so without a changing query string the browser keeps showing
   // its first cached frame until a full reload.
+  // Kick's thumbnail endpoint (web.kick.com/.../thumbnail.jpeg?height=720)
+  // answers 400 to any extra query parameter, but accepts "+720" as the
+  // height. Alternating between the two spellings on successive polls gives
+  // the browser a different URL each time, so it re-fetches instead of
+  // showing the frame it cached on the first load. If Kick ever rejects the
+  // variant, the <img> onerror handler falls back to the plain URL.
   bustThumb(url) {
-    if (!url) return url;
-    return `${url}${url.includes('?') ? '&' : '?'}cb=${Date.now()}`;
+    if (!url || !/[?&]height=720(?:&|$)/.test(url)) return url;
+    const flip = Math.floor(Date.now() / 60000) % 2 === 1;
+    return flip ? url.replace('height=720', 'height=%2B720') : url;
   },
   sanitizeHTML(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; },
   formatNumber(n) { if (!n) return '0'; if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M'; if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K'; return n.toString(); },
@@ -1024,6 +1031,7 @@ const App = {
     autoOpen: new Set(),     // 'platform::name' keys armed for "Open when live"
     liveSeen: new Map(),     // key -> last known isLive (for edge detection)
     lastFetchAt: 0,          // when a data refresh last completed (any mode)
+    lastAutoOpen: new Map(), // key -> when we last auto-opened it (cooldown)
     fetching: 0,             // number of fetchData runs in flight
     popupWarned: false,
   },
@@ -1068,6 +1076,7 @@ const App = {
       // paint that first so tiles are up to date instantly, then re-fetch.
       this.render();
       this.updateStatusBar();
+      if (this.state.fetching > 0) return; // a refresh is already in flight (e.g. initial load); don't double it
       streamCache.clear();
       const mins = Math.round(awayMs / 60000);
       this.toast(`Refreshing — away ${mins < 1 ? '<1' : mins}m`, 'info');
@@ -1346,7 +1355,7 @@ const App = {
         if (!d) throw new Error('403_CLOUDFLARE_BLOCK');
         
         const result = d.livestream
-          ? { isLive: true, title: d.livestream.session_title, viewers: d.livestream.viewer_count, category: d.livestream.categories?.[0]?.name || '', thumb: Utils.bustThumb(d.livestream.thumbnail?.url), url }
+          ? { isLive: true, title: d.livestream.session_title, viewers: d.livestream.viewer_count, category: d.livestream.categories?.[0]?.name || '', thumb: Utils.bustThumb(d.livestream.thumbnail?.url), thumbPlain: d.livestream.thumbnail?.url, url }
           : { isLive: false, title: 'Offline', url, thumb: d.user?.profile_pic };
         streamCache.set(k, result);
         return result;
@@ -1546,6 +1555,13 @@ const App = {
         </div>
       </div>`;
 
+    el.querySelector('.streamer-img').addEventListener('error', () => {
+      // Variant thumbnail URL rejected -> fall back to the plain one once.
+      const img = el.querySelector('.streamer-img');
+      const plain = el._data?.thumbPlain;
+      if (plain && img.getAttribute('src') !== plain) img.setAttribute('src', plain);
+    });
+
     el.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       const data = el._data || {};
@@ -1565,7 +1581,7 @@ const App = {
     const targetClass = `streamer ${s.platform} ${liveCls}${isListView ? ' list-item' : ''}${s.isError ? ' error-key' : ''}${bentoClass ? ' ' + bentoClass : ''}`;
     if (el.className !== targetClass) el.className = targetClass;
 
-    el._data = { name: s.name, platform: s.platform, thumb: s.thumb || '', url: s.url || '#' };
+    el._data = { name: s.name, platform: s.platform, thumb: s.thumb || '', thumbPlain: s.thumbPlain || '', url: s.url || '#' };
 
     const img = el.querySelector('.streamer-img');
     const desiredSrc = s.thumb || this.PLACEHOLDER_THUMB;
@@ -1756,6 +1772,7 @@ const App = {
       if (info?.isLive && info.url && info.url !== '#') {
         // Already live: this click is a real gesture, so the tab opens for sure.
         this.state.liveSeen.set(key, true);
+        this.state.lastAutoOpen.set(key, Date.now());
         window.open(info.url, '_blank');
         this.toast(`${name} is live — opened. Will auto-open next time too`, 'success');
       } else {
@@ -1774,8 +1791,16 @@ const App = {
     const key = this.streamKey(s.platform, s.name);
     const wasLive = this.state.liveSeen.get(key);
     this.state.liveSeen.set(key, !!data.isLive);
-    if (wasLive !== true && data.isLive && this.state.autoOpen.has(key)) this.autoOpenStream(s, data);
+    if (wasLive === true || !data.isLive || !this.state.autoOpen.has(key)) return;
+    // Cooldown: a stream that blips offline for one check (Kick reconnects,
+    // Twitch's API occasionally returns an empty result) must not open a
+    // second tab for the same session.
+    if (Date.now() - (this.state.lastAutoOpen.get(key) || 0) < this.AUTO_OPEN_COOLDOWN_MS) return;
+    this.state.lastAutoOpen.set(key, Date.now());
+    this.autoOpenStream(s, data);
   },
+
+  AUTO_OPEN_COOLDOWN_MS: 30 * 60 * 1000,
 
   // Returns 'opened' when the browser let us open the tab, 'blocked' when it
   // refused (no user gesture) and we fell back to banner + notification.
