@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.4.3</title>
+  <title>StreamMonitor v8.4.4</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -745,6 +745,8 @@
       transition: background 0.2s ease, border-color 0.2s ease;
     }
     .status-chip.live-count { color: var(--live); border-color: rgba(34,197,94,0.2); background: rgba(34,197,94,0.06); }
+    .status-chip.stale { color: var(--warning); border-color: rgba(250,204,21,0.25); }
+    .status-chip.refreshing { color: var(--accent); }
     @media (hover: hover) and (pointer: fine) {
       .status-chip:hover { background: rgba(255,255,255,0.06); border-color: var(--border-mid); }
     }
@@ -816,7 +818,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.4.3</span>
+      <span class="brand-version" id="app-version">v8.4.4</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -828,6 +830,7 @@
       <span class="status-chip live-count" id="status-live">0 live</span>
       <span class="status-chip" id="status-twitch">TW <span class="api-dot unknown"></span></span>
       <span class="status-chip" id="status-yt">YT <span class="api-dot unknown"></span></span>
+      <span class="status-chip" id="status-updated" title="When stream data was last refreshed (including background checks)">…</span>
     </div>
     <div class="header-actions">
       <button class="bar-btn twitch-refresh" id="refresh-twitch-btn" title="Refresh Twitch Token & Data">
@@ -860,7 +863,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.4.3</span>
+      <span class="brand-version">v8.4.4</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -1020,6 +1023,8 @@ const App = {
     pendingRemove: null,
     autoOpen: new Set(),     // 'platform::name' keys armed for "Open when live"
     liveSeen: new Map(),     // key -> last known isLive (for edge detection)
+    lastFetchAt: 0,          // when a data refresh last completed (any mode)
+    fetching: 0,             // number of fetchData runs in flight
     popupWarned: false,
   },
 
@@ -1076,6 +1081,10 @@ const App = {
     });
     window.addEventListener('blur', sleep);
     window.addEventListener('focus', wake);
+    // Page Lifecycle: if the browser froze/discarded-and-restored the tab,
+    // treat the resume like coming back from away.
+    document.addEventListener('resume', () => { if (awayAt === null) awayAt = Date.now() - 31000; wake(); });
+    setInterval(() => { if (!document.hidden) this.updateUpdatedChip(); }, 30000);
   },
 
   bindEvents() {
@@ -1203,6 +1212,8 @@ const App = {
 
   async fetchData(mode = 'all', force = false, opts = {}) {
     const silent = !!opts.silent;   // background: update data only, no DOM work
+    this.state.fetching++;
+    if (!silent) this.updateUpdatedChip();
     let queue = this.state.streamers;
     if (mode === 'auto') queue = queue.filter(s => s.platform !== 'youtube');
     else if (mode === 'youtube') { queue = queue.filter(s => s.platform === 'youtube'); this.toast('Refreshing YouTube...', 'info'); this.state.youtubeQuotaExceeded = false; }
@@ -1252,6 +1263,8 @@ const App = {
       runPool(byPlatform.kick || [], 4),
     ]);
 
+    this.state.fetching = Math.max(0, this.state.fetching - 1);
+    this.state.lastFetchAt = Date.now();
     if (silent) return;
     this.render();
     this.updateStatusBar();
@@ -1268,6 +1281,25 @@ const App = {
     const ytDot = document.querySelector('#status-yt .api-dot');
     twDot.className = `api-dot ${this.state.twitchOk === true ? 'ok' : this.state.twitchOk === false ? 'err' : 'unknown'}`;
     ytDot.className = `api-dot ${this.state.youtubeOk === true ? 'ok' : this.state.youtubeOk === false ? 'err' : 'unknown'}`;
+    this.updateUpdatedChip();
+  },
+
+  // "Updated Xm ago" chip. Reflects every completed refresh, background ones
+  // included, so you can tell at a glance whether polling kept running.
+  updateUpdatedChip() {
+    const el = document.getElementById('status-updated');
+    if (!el) return;
+    const { lastFetchAt, fetching } = this.state;
+    let text, cls = 'status-chip';
+    if (fetching > 0 && !document.hidden) { text = 'Refreshing…'; cls += ' refreshing'; }
+    else if (!lastFetchAt) { text = 'Loading…'; }
+    else {
+      const secs = Math.round((Date.now() - lastFetchAt) / 1000);
+      text = secs < 60 ? 'Updated just now' : `Updated ${Math.round(secs / 60)}m ago`;
+      if (secs > 11 * 60) cls += ' stale';   // more than two missed 5-min checks
+    }
+    if (el.textContent !== text) el.textContent = text;
+    if (el.className !== cls) el.className = cls;
   },
 
   async getStreamInfo(s, force = false) {
