@@ -6,7 +6,7 @@
   <!-- Hides referrer to help bypass simple blocking -->
   <meta name="referrer" content="no-referrer">
   
-  <title>StreamMonitor v8.4.5</title>
+  <title>StreamMonitor v8.4.6</title>
   <meta name="theme-color" content="#08080a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -818,7 +818,7 @@
     <div class="brand">
       <span class="brand-mark">▶</span>
       <span class="brand-name">StreamMonitor</span>
-      <span class="brand-version" id="app-version">v8.4.5</span>
+      <span class="brand-version" id="app-version">v8.4.6</span>
     </div>
     <div class="header-search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -863,7 +863,7 @@
   <div class="settings-header">
     <div style="display:flex; align-items:baseline; gap:10px;">
       <h2>Settings</h2>
-      <span class="brand-version">v8.4.5</span>
+      <span class="brand-version">v8.4.6</span>
     </div>
     <button class="settings-close" id="settings-close-btn">&times;</button>
   </div>
@@ -1255,7 +1255,7 @@ const App = {
           const s = items[idx++];
           try {
             const data = await this.getStreamInfo(s, force);
-            this.state.data.set(s.name, data);
+            this.state.data.set(this.streamKey(s.platform, s.name), data);
             this.checkAutoOpen(s, data);
             scheduleRender();
           } catch (e) { /* per-card error already returned as data */ }
@@ -1566,7 +1566,7 @@ const App = {
       const act = e.target.closest('[data-act]')?.dataset.act;
       const data = el._data || {};
       if (act === 'enlarge')      { e.stopPropagation(); this.enlarge(null, data.thumb, data.url); return; }
-      if (act === 'summarize')    { e.stopPropagation(); this.summarize(null, data.name); return; }
+      if (act === 'summarize')    { e.stopPropagation(); this.summarize(null, data.platform, data.name); return; }
       if (act === 'open')         { e.stopPropagation(); this.openStream(null, data.url); return; }
       if (act === 'remove')       { e.stopPropagation(); this.promptRemove(null, data.name, data.platform); return; }
       if (act === 'autoopen')     { e.stopPropagation(); this.toggleAutoOpen(data.platform, data.name); return; }
@@ -1664,7 +1664,7 @@ const App = {
 
   render() {
     const list = this.state.streamers.map(s => {
-      const info = this.state.data.get(s.name) || { isLive: false, title: 'Loading...', isLoading: true, url: '#' };
+      const info = this.state.data.get(this.streamKey(s.platform, s.name)) || { isLive: false, title: 'Loading...', isLoading: true, url: '#' };
       return { ...s, ...info };
     }).filter(s => {
       if (!this.state.filter) return true;
@@ -1768,7 +1768,7 @@ const App = {
       if ('Notification' in window && Notification.permission === 'default') {
         try { Notification.requestPermission(); } catch (e) { /* older Safari callback form */ }
       }
-      const info = this.state.data.get(name);
+      const info = this.state.data.get(key);
       if (info?.isLive && info.url && info.url !== '#') {
         // Already live: this click is a real gesture, so the tab opens for sure.
         this.state.liveSeen.set(key, true);
@@ -1912,7 +1912,7 @@ const App = {
       for (const s of armed) {
         try {
           const data = await this.getStreamInfo(s, true);
-          this.state.data.set(s.name, data);
+          this.state.data.set(this.streamKey(s.platform, s.name), data);
           this.checkAutoOpen(s, data);
         } catch (e) { /* per-streamer errors are non-fatal */ }
       }
@@ -1964,15 +1964,15 @@ const App = {
     }
   },
 
-  async summarize(e, name) {
+  async summarize(e, platform, name) {
     if (e) e.stopPropagation();
     if (!this.state.geminiKey) return this.toast('Add Gemini API key in Settings', 'warning');
-    const s = this.state.data.get(name);
+    const s = this.state.data.get(this.streamKey(platform, name));
     if (!s?.isLive) return this.toast('Streamer is offline');
     document.getElementById('gemini-response').textContent = 'Thinking...';
     document.getElementById('gemini-modal').classList.add('visible');
     try {
-      const res = await Gemini.ask(`Summarize this stream excitedly in 2-3 sentences: ${name} playing ${s.category}, title: "${s.title}", ${s.viewers} viewers.`);
+      const res = await Gemini.ask(`Summarize this stream excitedly in 2-3 sentences: ${name} on ${platform} playing ${s.category}, title: "${s.title}", ${s.viewers} viewers.`);
       document.getElementById('gemini-response').innerHTML = res;
     } catch (err) {
       document.getElementById('gemini-response').textContent = 'Failed to get response.';
@@ -1982,12 +1982,16 @@ const App = {
   async askAI() {
     if (!this.state.geminiKey) return this.toast('Add Gemini API key in Settings', 'warning');
     const live = [];
-    this.state.data.forEach((v, k) => { if (v.isLive) live.push({ name: k, ...v }); });
+    this.state.data.forEach((v, k) => {
+      if (!v.isLive) return;
+      const sep = k.indexOf('::');
+      live.push({ platform: k.slice(0, sep), name: k.slice(sep + 2), ...v });
+    });
     if (live.length === 0) return this.toast('No one is live');
     document.getElementById('gemini-response').textContent = 'Thinking...';
     document.getElementById('gemini-modal').classList.add('visible');
     try {
-      const info = live.map(s => `${s.name} playing "${s.category}" — "${s.title}" (${Utils.formatNumber(s.viewers)} viewers)`).join('; ');
+      const info = live.map(s => `${s.name} (${s.platform}) playing "${s.category}" — "${s.title}" (${Utils.formatNumber(s.viewers)} viewers)`).join('; ');
       const res = await Gemini.ask(`From these live streams, recommend one and explain why in 2-3 sentences: ${info}`);
       document.getElementById('gemini-response').innerHTML = res;
     } catch (err) {
